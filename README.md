@@ -19,6 +19,21 @@ Access Medicaid formularies for 5 states covering 43% of US Medicaid beneficiari
 - **State Drug Utilization** - Prescription volume by state, drug, and quarter (5.3M records)
 - **Enrollment Trends** - Monthly Medicaid/CHIP enrollment by state (all 50 states + territories)
 
+### Provider-Level Spending (DuckDB Extension)
+Provider-level Medicaid claims data from the HHS T-MSIS dataset (2018-2024, 227M rows). Queried locally via DuckDB on a 2.9 GB Parquet file — no API, reads only columns/rows needed per query (~50-500ms).
+
+- **`get_provider_spending`** - Filter by NPI, HCPCS code, and/or date range
+- **`get_provider_top_services`** - Top HCPCS codes by total payment for a provider
+- **`get_hcpcs_top_providers`** - Top providers by total payment for a HCPCS code
+- **`get_provider_spending_summary`** - Aggregate stats for a provider NPI
+
+**Setup:** Download the Parquet file first:
+```bash
+python scripts/download_medicaid_provider_spending.py
+```
+
+> **Note:** Provider spending methods are handled by the Python wrapper layer (DuckDB on local Parquet), not the Node.js MCP server. The wrapper routes these methods locally and forwards all other methods to Node.js as before.
+
 ### Technical Features
 - **Hybrid Architecture** - Optimized data access: in-memory caching for small datasets, streaming API for large datasets
 - **Automatic Pricing Integration** - Formulary queries auto-enrich with NADAC pricing data
@@ -139,6 +154,42 @@ New York:
 }
 ```
 
+#### Provider Spending (DuckDB)
+
+```javascript
+// Filter by HCPCS code
+{
+  "method": "get_provider_spending",
+  "hcpcs_code": "J3490",
+  "month_from": "2024-01",
+  "month_to": "2024-06",
+  "limit": 20
+}
+
+// Top services for a provider
+{
+  "method": "get_provider_top_services",
+  "npi": "1730491945",
+  "limit": 10
+}
+
+// Top providers for a procedure code
+{
+  "method": "get_hcpcs_top_providers",
+  "hcpcs_code": "99213",
+  "limit": 10
+}
+
+// Provider aggregate summary
+{
+  "method": "get_provider_spending_summary",
+  "npi": "1730491945"
+}
+```
+
+**Common Parameters:**
+- `npi_role`: `"billing"` (default) or `"servicing"` — selects which NPI column to filter on
+
 ## Architecture
 
 The server uses a hybrid data access strategy optimized for performance and memory efficiency:
@@ -165,6 +216,7 @@ The server uses a hybrid data access strategy optimized for performance and memo
 | Federal Upper Limits | DKAN API streaming | 1-2s |
 | Drug Rebate Program | DKAN API streaming | 1-2s |
 | State Drug Utilization | DKAN API streaming | 1-2s |
+| Provider Spending | DuckDB on Parquet | 300-700ms |
 
 ## Data Sources
 
@@ -176,6 +228,7 @@ The server uses a hybrid data access strategy optimized for performance and memo
 | Drug Rebate | Quarterly | ~3M records | CMS |
 | Drug Utilization | Quarterly | 5.3M records | CMS |
 | Enrollment | Monthly | All states | CMS |
+| Provider Spending | Periodic | 227M rows, 2018-2024 | HHS T-MSIS |
 
 ## Query Examples
 
@@ -227,12 +280,17 @@ The server uses a hybrid data access strategy optimized for performance and memo
 - Multi-state pricing comparisons
 - Rebate program eligibility verification
 
+**Provider Analytics**
+- Cross-payer provider analysis (Medicaid + Medicare provider-level data)
+- Medicaid-specific prescriber targeting by HCPCS code
+- Provider-level geographic hotspot identification
+- HCPCS utilization patterns across billing vs servicing NPIs
+
 **Policy & Economics**
 - Medicaid expansion impact analysis
 - State enrollment forecasting and growth trends
 - Utilization pattern analysis by geography
 
 **Limitations**
-- Provider-level utilization data not available (use Medicare MCP for provider analytics)
 - Individual beneficiary claims require CMS Data Use Agreement (T-MSIS/TAF)
-- No HCPCS procedure-level analysis (state-level aggregate data only)
+- Provider spending data requires local Parquet download (2.9 GB) — not served by the Node.js MCP server directly
